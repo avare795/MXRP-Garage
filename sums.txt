@@ -1,0 +1,8 @@
+927debab0214956689eaa2280e5163efa4835683aa46ef77049c504690e831e1  ./misc/bg/bg.map
+5c9caf43a8a7f0171e8400b3f5803953a172697d08dd87601ae273263afdbb0a  ./plugins/MXRP_Garage_data/Logos/Logo MXRP MODING sur fond transparent-1.png
+4bbc15b38926f81db80b0058f4113ada7630ca787beaf0835d251e8e83251b5e  ./plugins/MXRP_Garage_data/Tapis/Exemple-tapis.jpg
+6a434792f4d4cdaecbe487500371a9af2cbc2b4740f543041ed77ba67bec0c6a  ./plugins/MXRP_Garage_data/Videos/Motocross MotoMax.mp4
+f65a67a183edd27c5d75914d5591f17cd20dfab33492e1e2405e800fb6b8fd93  ./plugins/MXRP_Garage_data/Videos/credits.txt
+b51c83809e0070ddca3a50dd53a612853c611bf189a8ae9050c25ce1a0aa3253  ./plugins/MXRP_Garage_data/ambiances.dat
+0ce099e1c1d9de810d28df26a819a8b22284da353c3340d2279ddf079d02bf7f  ./plugins/MXRP_Garage_data/decor.hd
+55f3c4d9537a9ed41ee22f57d9353caf21d7b667ef643b487d5aab10715401df  ./plugins/MXRP_Garage_data/equipe.dat
