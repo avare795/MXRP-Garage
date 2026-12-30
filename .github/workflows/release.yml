@@ -1,0 +1,33 @@
+# Builds the plugin from main, joins the data files of the "data" branch and attaches the zip to a DRAFT release.
+name: Build release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release number (e.g. 1.0)'
+        required: true
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { ref: data, path: data }
+      - name: Build
+        run: |
+          sudo apt-get update && sudo apt-get install -y g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix libz-mingw-w64-dev
+          bash source/build.sh
+      - name: Package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REL: ${{ inputs.version }}
+        run: |
+          case "$REL" in *[!0-9A-Za-z.-]*|'') echo "bad version"; exit 1;; esac
+          bash data/join.sh "MXRP Garage"
+          cp source/MXRP_Garage.dlo "MXRP Garage/Copy into MX Bikes/plugins/"
+          cp LICENSE.txt THIRD-PARTY.md "MXRP Garage/"; cp -r licences "MXRP Garage/"
+          python3 -m zipfile -c MXRP_Garage.zip "MXRP Garage"
+          sha256sum MXRP_Garage.zip
+          gh release create "v$REL" MXRP_Garage.zip --draft --title "MXRP Garage $REL" --notes "See the README for installation." --target "$GITHUB_SHA"
