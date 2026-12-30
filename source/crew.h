@@ -38,8 +38,9 @@ static void release(Person& p){if(p.vao)g.delV(1,&p.vao);GLuint b[2]={p.vbo,p.eb
 static void upload(Person& p){
  LENT("personne");
  {lock_guard<mutex> l(lock);if(p.ready){if(!p.newTex.empty())glDeleteTextures(GLsizei(p.newTex.size()),p.newTex.data());p.newTex.clear();p.up=p.ready;p.ready=nullptr;p.step=0;}}
- if(!p.up||!myTurn())return;auto& f=*p.up;
- if(p.step<f.tex.size()){p.newTex.push_back(sendTexture(f.tex[p.step++]));return;}
+ if(!p.up)return;auto& f=*p.up;
+ while(p.step<f.tex.size()){if(!myTurn())return;p.newTex.push_back(sendTexture(f.tex[p.step++]));}
+ if(!myTurn())return;
  release(p);vector<uint32_t> ix;for(auto& q:f.parts){p.draws.push_back({int(ix.size()),q.ix.size()});ix.insert(ix.end(),q.ix.begin(),q.ix.end());}
  GLint ov=0,ob=0;glGetIntegerv(0x85B5,&ov);glGetIntegerv(0x8894,&ob);
  g.genV(1,&p.vao);g.bindV(p.vao);GLuint b[2];g.genB(2,b);p.vbo=b[0];p.ebo=b[1];g.bindB(0x8892,p.vbo);g.data(0x8892,ptrdiff_t(f.v.size()*sizeof(Vtx)),f.v.data(),0x88E4);g.bindB(0x8893,p.ebo);g.data(0x8893,ptrdiff_t(ix.size()*4),ix.data(),0x88E4);

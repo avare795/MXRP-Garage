@@ -46,7 +46,7 @@ static void (*reload)(int)=nullptr;static void (*recrew)()=nullptr;
 static vector<V> merged;
 static vector<unsigned char> used;
 
-static void note(const string& s){ofstream(home/"garage.log",ios::app)<<s<<"\n";}
+static void note(const string& s){static const auto t0=GetTickCount64();char q[16];snprintf(q,16,"%6.1f  ",(GetTickCount64()-t0)/1000.);ofstream(home/"garage.log",ios::app)<<q+s+"\n";}
 static fs::path name(int k,const char* ext=".bin"){return home/("expo"+to_string(k+1)+ext);}
 static void read(int k){
  auto& v=sets[k].data;v.clear();sets[k].dirty=true;
@@ -217,7 +217,7 @@ static GLuint program(){
  {auto us=proc<void(APIENTRY*)(GLuint)>("glUseProgram");auto ul=proc<GLint(APIENTRY*)(GLuint,const char*)>("glGetUniformLocation");auto ui=proc<void(APIENTRY*)(GLint,GLint)>("glUniform1i");if(us&&ul&&ui){us(pr);ui(ul(pr,"s"),0);ui(ul(pr,"nm"),1);us(0);}}
  return id=pr;
 }
-static void packTex(bikes::Tex&);static bool myTurn(){static unsigned long long at=~0ull;if(at==frames)return false;at=frames;return true;} // un seul envoi vers la carte graphique par image
+static void packTex(bikes::Tex&);static bool myTurn(){static unsigned long long at=~0ull,t0=0;auto t=GetTickCount64();if(at==frames)return t-t0<(seen<90?40u:5u);at=frames;t0=t;return true;} // envois vers la carte graphique : au plus 5 ms par image (40 pendant la premiere seconde du menu)
 namespace mood{static int now=1,force=-1;static float k=0;static void feed(GLuint);static void rain(float);static bool wet();static void tick(float);static void hear();}
 static GLuint sendTexture(bikes::Tex& t){
   auto mip=proc<void(APIENTRY*)(GLenum)>("glGenerateMipmap");auto bindB=proc<BindF>("glBindBuffer");

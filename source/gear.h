@@ -37,23 +37,28 @@ static Ref resolve(const Item& it,const map<string,string>& cfg,const string& ke
  if(ends(low(r.file),".hrc")){auto h=tree(text(it,r.file));r={val(h,"level0.scene"),val(h,"level0.name")};}
  return r;
 }
-static void add(const string& cat,const string& name,const Loc& l){auto& x=store[cat][low(name)];if(x.name.empty())x.name=name;x.at.push_back(l);}
-static void scan(){
- store.clear();error_code ec;
+typedef map<string,Items> Store;
+static void add(Store& store,const string& cat,const string& name,const Loc& l){auto& x=store[cat][low(name)];if(x.name.empty())x.name=name;x.at.push_back(l);}
+static Store scan(){ // parcourt les dossiers : plusieurs dizaines de secondes sur un disque dur au repos
+ Store store;error_code ec;
  for(string cat:{"riders","helmets","boots"}){
   const char* model=cat=="riders"?"rider.edf":cat=="helmets"?"helmet.edf":"boots.edf";
   for(auto root:{bikes::mods/"rider"/cat,bikes::gameDir/"rider"/cat}){
-   for(auto& e:fs::directory_iterator(root,ec)){error_code e2;if(e.is_directory(e2)){auto m=e.path()/model;if(fs::exists(m,e2)&&!bikes::head(m,"EDF\0"))continue;add(cat,utf(e.path().filename()),{e.path(),""});}}
+   for(auto& e:fs::directory_iterator(root,ec)){error_code e2;if(e.is_directory(e2)){auto m=e.path()/model;if(fs::exists(m,e2)&&!bikes::head(m,"EDF\0"))continue;add(store,cat,utf(e.path().filename()),{e.path(),""});}}
    for(auto& e:fs::directory_iterator(root,ec))if(low(utf(e.path().extension()))==".pkz"&&bikes::head(e.path(),"PK\3\4")){
-    auto z=zip(e.path());for(auto& x:z->e)if(ends(x.first,"/gfx.cfg")){string pre=x.second.name.substr(0,x.second.name.size()-7),n=pre.substr(0,pre.size()-1);auto s=n.find_last_of('/');if(s!=string::npos)n=n.substr(s+1);add(cat,n,{e.path(),pre});}}
+    auto z=zip(e.path());for(auto& x:z->e)if(ends(x.first,"/gfx.cfg")){string pre=x.second.name.substr(0,x.second.name.size()-7),n=pre.substr(0,pre.size()-1);auto s=n.find_last_of('/');if(s!=string::npos)n=n.substr(s+1);add(store,cat,n,{e.path(),pre});}}
   }
   auto g=zip(bikes::gameDir/"rider.pkz");string base="rider/"+cat+"/";
-  for(auto& x:g->e)if(x.first.rfind(base,0)==0&&ends(x.first,"/gfx.cfg")){string pre=x.second.name.substr(0,x.second.name.size()-7);string n=pre.substr(base.size());n.pop_back();add(cat,n,{bikes::gameDir/"rider.pkz",pre});}
+  for(auto& x:g->e)if(x.first.rfind(base,0)==0&&ends(x.first,"/gfx.cfg")){string pre=x.second.name.substr(0,x.second.name.size()-7);string n=pre.substr(base.size());n.pop_back();add(store,cat,n,{bikes::gameDir/"rider.pkz",pre});}
   auto& s=store[cat];
   for(auto i=s.begin();i!=s.end();){auto c=i->second.at.empty()?nullptr:read(i->second,"gfx.cfg");if(!c)i=s.erase(i);else ++i;}
  }
-}
+ return store;}
 static const Item* get(const string& cat,const string& n){auto& s=store[cat];auto i=s.find(low(n));return i==s.end()?nullptr:&i->second;}
+// Liste gardee d'un lancement a l'autre
+static string pack(const Store& st){string r="G1\t"+utf(bikes::mods)+"\n";for(auto& c:st)for(auto& x:c.second){r+=c.first+"\t"+x.second.name;for(auto& l:x.second.at)r+="\t"+utf(l.p)+"\t"+l.pre;r+="\n";}return r;}
+static vector<string> cut(const string& l){vector<string> v;size_t i=0;for(;;){auto e=l.find('\t',i);v.push_back(l.substr(i,e==string::npos?e:e-i));if(e==string::npos)return v;i=e+1;}}
+static bool unpack(const string& t,Store& st){istringstream f(t);string l;if(!getline(f,l)||l!="G1\t"+utf(bikes::mods))return false;while(getline(f,l)){auto v=cut(l);if(v.size()<4||v.size()%2)return false;Item it;it.name=v[1];for(size_t i=2;i+1<v.size();i+=2)it.at.push_back({fs::u8path(v[i]),v[i+1]});st[v[0]][low(it.name)]=it;}return !st["riders"].empty()||!st["helmets"].empty();}
 static vector<bikes::Paint> paints0(const Item& it,const string& sub){
  vector<bikes::Paint> r={{"Déco du modèle",""}};map<string,bikes::Paint> m;error_code ec;
  for(auto& l:it.at){

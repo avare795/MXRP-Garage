@@ -18,6 +18,7 @@ static vector<string> files; // images du dossier Logos
 static string status="MXRP Garage 7.0";
 #include <shlobj.h>
 #include "expo.h"
+#include "pretes.h"
 static recursive_mutex mx;
 static void publish();
 struct Slot{string pack,bike,paint,info,tyre;vector<bikes::Paint> paints;int shut=0,other=0;atomic<int> gen{0};}; // pack : "" vide, "*" scan
@@ -71,21 +72,33 @@ static void load(int i){if(i==3){loadStand();return;} // chargement en arriere-p
   slots[i].info=info;publish();
  }).detach();
 }
-static void listBikes(){
- jobs::Worker([]{
-  auto t=GetTickCount64();unique_lock<recursive_mutex> k(mx,defer_lock);
-  try{bikes::scanBikes([&]{k.lock();});}catch(...){}
-  if(k.owns_lock())k.unlock();static bool once=false;if(!once){once=true;bikes::loadGeo(dir/"geometrie.txt");}
-#ifdef BANC
- {static bool did=false;if(!did){did=true;jobs::Worker([]{vector<bikes::Bike> v;{lock_guard<recursive_mutex> k(mx);v=bikes::all;}ofstream o(dir/"banc.txt");set<string> seen;int n=0;for(auto& b:v){string id=b.id.substr(0,b.id.find('/'));if(!seen.insert(id).second)continue;o<<b.id<<"|";try{auto m=bikes::build(b,"");people::Stand s;expo::measure(s,*m,0);auto& K=*s.skin;o<<m->tris<<"|"<<m->warn<<"|guidon "<<K.steers<<"|chaine "<<K.chainAx<<" "<<K.chainUnit*1000<<" "<<K.chainFit<<" "<<K.chainR*1000<<"|poignees "<<s.hold[0].x<<" "<<s.hold[0].y<<" "<<s.hold[0].z<<" "<<s.hold[1].x<<" "<<s.hold[1].y<<" "<<s.hold[1].z<<"|moyeux "<<K.front[0]<<" "<<K.front[1]<<" "<<K.rear[0]<<" "<<K.rear[1]<<"|bas "<<s.bot[0]<<" "<<s.bot[1];for(float q:{.42f,.50f,.58f})o<<"|"<<K.top(q)<<" "<<K.at(1,K.top(q)-.03f,q,1);}catch(bikes::Err& e){o<<"ERREUR "<<e.what;}catch(exception& e){o<<"ERREUR "<<e.what();}o<<"\n";o.flush();n++;}o<<"FIN "<<n<<"\n";}).detach();}}
-#endif
-  k.lock();
-  listed=true;tyreL=bikes::tyreSets();expo::note("mods : "+bikes::utf(bikes::mods)+", "+to_string(bikes::all.size())+" modeles lisibles, "+to_string(bikes::locked)+" proteges, "+to_string(GetTickCount64()-t)+" ms");
+static string slurp(const fs::path& p){ifstream f(p,ios::binary);stringstream o;o<<f.rdbuf();return o.str();}
+static void spill(const fs::path& p,const string& t){auto q=p;q+=".tmp";{ofstream f(q,ios::binary);f<<t;if(!f)return;}error_code ec;fs::rename(q,p,ec);if(ec)fs::remove(q,ec);}
+// Travaux de lecture qui peuvent attendre : une fois le menu installe, jamais en course, en priorite basse pour le disque
+static bool later(int s){for(int k=0;k<600&&!expo::off&&!expo::seen;k++)Sleep(200);for(int k=0;(k<s*5||expo::riding)&&!expo::off;k++)Sleep(200);if(expo::off)return false;SetThreadPriority(GetCurrentThread(),THREAD_MODE_BACKGROUND_BEGIN);return true;}
+static void takeBikes(bikes::Found& r,bool fresh){ // sous verrou
+  bikes::all.swap(r.all);bikes::packs.swap(r.packs);bikes::locked=r.locked;listed=true;(void)fresh;
   if(firstPick){ // premier lancement : la moto du joueur en replique, puis deux motos de ses mods s'il en a
    firstPick=false;slots[0].pack="*";expo::showScan[0]=true;vector<int> v;for(int i=0;i<int(bikes::all.size());i++)if(bikes::low(bikes::all[i].id).find("250")!=string::npos||bikes::low(bikes::all[i].id).find("450")!=string::npos)v.push_back(i);if(v.empty())for(int i=0;i<int(bikes::all.size());i++)v.push_back(i);
    for(int k=1;k<3&&!v.empty();k++){int q=int(GetTickCount64()/7*(k*31+1)%v.size());auto& b=bikes::all[v[q]];slots[k].pack=b.pack;slots[k].bike=b.id;slots[k].paint="";v.erase(v.begin()+q);}savePick();setBays();}
   for(int i=0;i<3;i++){slots[i].paints.clear();if(!slots[i].bike.empty())load(i);}
-  publish();auto copy=bikes::all;vector<string> first={bikes::current()};for(auto& s:slots)first.push_back(s.bike);k.unlock();expo::note("moto du profil : "+first[0]);auto t2=GetTickCount64();try{bikes::indexModels(copy,first);for(auto& id:bikes::spread()){lock_guard<recursive_mutex> q(mx);for(int i=0;i<3;i++)if(slots[i].bike==id)load(i);}}catch(...){}expo::note("empreintes : "+to_string(bikes::idents.size())+" modeles, "+to_string(GetTickCount64()-t2)+" ms");
+  publish();
+}
+static void listBikes(bool again=false){
+ if(again)bikes::findMods();
+ jobs::Worker([again]{
+  auto t=GetTickCount64();{static bool once=false;if(!once){once=true;bikes::loadGeo(dir/"geometrie.txt");}}
+#ifdef BANC
+ {static bool did=false;if(!did){did=true;jobs::Worker([]{vector<bikes::Bike> v;{lock_guard<recursive_mutex> k(mx);v=bikes::all;}ofstream o(dir/"banc.txt");set<string> seen;int n=0;for(auto& b:v){string id=b.id.substr(0,b.id.find('/'));if(!seen.insert(id).second)continue;o<<b.id<<"|";try{auto m=bikes::build(b,"");people::Stand s;expo::measure(s,*m,0);auto& K=*s.skin;o<<m->tris<<"|"<<m->warn<<"|guidon "<<K.steers<<"|chaine "<<K.chainAx<<" "<<K.chainUnit*1000<<" "<<K.chainFit<<" "<<K.chainR*1000<<"|poignees "<<s.hold[0].x<<" "<<s.hold[0].y<<" "<<s.hold[0].z<<" "<<s.hold[1].x<<" "<<s.hold[1].y<<" "<<s.hold[1].z<<"|moyeux "<<K.front[0]<<" "<<K.front[1]<<" "<<K.rear[0]<<" "<<K.rear[1]<<"|bas "<<s.bot[0]<<" "<<s.bot[1];for(float q:{.42f,.50f,.58f})o<<"|"<<K.top(q)<<" "<<K.at(1,K.top(q)-.03f,q,1);}catch(bikes::Err& e){o<<"ERREUR "<<e.what;}catch(exception& e){o<<"ERREUR "<<e.what();}o<<"\n";o.flush();n++;}o<<"FIN "<<n<<"\n";}).detach();}}
+#endif
+  string had;bool cached=false;if(!again){bikes::Found r;had=slurp(dir/"liste-motos.txt");if(bikes::unpack(had,r)){cached=true;expo::note("mods, liste gardee : "+to_string(r.all.size())+" modeles, "+to_string(GetTickCount64()-t)+" ms");lock_guard<recursive_mutex> k(mx);takeBikes(r,false);}else had.clear();}
+  if(cached&&!later(20))return;t=GetTickCount64();auto r=bikes::scanBikes();auto ty=bikes::tyreSets();string now=bikes::pack(r);
+  expo::note("mods : "+bikes::utf(bikes::mods)+", "+to_string(r.all.size())+" modeles lisibles, "+to_string(r.locked)+" proteges, "+to_string(GetTickCount64()-t)+" ms");
+  if(now!=had)spill(dir/"liste-motos.txt",now);
+  {lock_guard<recursive_mutex> k(mx);tyreL=ty;if(!cached||now!=had)takeBikes(r,true);else publish();}
+  if(!cached&&!later(10))return;
+  vector<bikes::Bike> copy;vector<string> first;{lock_guard<recursive_mutex> k(mx);copy=bikes::all;first={bikes::current()};for(auto& s:slots)first.push_back(s.bike);}
+  expo::note("moto du profil : "+first[0]);auto t2=GetTickCount64();try{bikes::indexModels(copy,first);auto v=bikes::spread();if(!v.empty())bikes::saveGeo(dir/"geometrie.txt");for(auto& id:v){lock_guard<recursive_mutex> q(mx);for(int i=0;i<3;i++)if(slots[i].bike==id)load(i);}}catch(...){}expo::note("empreintes : "+to_string(bikes::idents.size())+" modeles, "+to_string(GetTickCount64()-t2)+" ms");
  }).detach();
 }
 // Copie automatique : des que la moto ou sa deco change au menu, le support en mode copie est refait
@@ -103,7 +116,7 @@ static void oldShot(){ // ancienne copie par points, gardee pour memoire ; appel
 static void learnedBike(const string& id){lock_guard<recursive_mutex> k(mx);for(int i=0;i<3;i++)if(slots[i].bike==id)load(i);}
 // ---- Equipe ----
 static const char* roleNames[]={"Mécano moteur","Mécano roues","Chef d'équipe","Préparateur à l'établi","Visiteur"};
-static int page=0,who=0,mover=0;static bool gearReady=false;static mutex gearMx;
+static int page=0,who=0,mover=0;static bool gearReady=false,castReady=false;static mutex gearMx;
 static vector<string> riderL,helmetL,bootL;
 struct Lists{string key;vector<bikes::Paint> v[5];};static Lists lists; // decos tenue, gants, casque, lunettes, bottes de la personne affichee
 static string* fieldOf(people::Look& l,int k){string* f[]={&l.suit,&l.spaint,&l.gloves,&l.helmet,&l.hpaint,&l.goggles,&l.boots,&l.bpaint};return f[k];}
@@ -144,11 +157,12 @@ static bool loadCrew(){
 }
 static void setBays(){people::bays.clear();for(int i=0;i<3;i++)if(!slots[i].pack.empty())people::bays.push_back(i+1);}
 static void dress(int i){ // (re)construit une personne en arriere-plan
- auto& p=people::crew[i];int g=++p.gen;if(i>=people::crewCount||!gearReady)return;people::Look k=p.look;p.info="Chargement…";
+ auto& p=people::crew[i];int g=++p.gen;if(i>=people::crewCount||!(p.look.rider?gearReady:castReady))return;people::Look k=p.look;p.info="Chargement…";
  jobs::Worker([i,g,k]{
-  lock_guard<mutex> l(gearMx);auto& p=people::crew[i];if(p.gen!=g)return;auto t=GetTickCount64();string info;shared_ptr<people::Fig> f;
-  try{f=people::build(k);}catch(bikes::Err& e){info=string("Lecture impossible : ")+e.what;}catch(exception& e){info=string("Lecture impossible : ")+e.what();}
-  if(p.gen!=g)return;if(f)expo::dxt::all(*f);if(p.gen!=g)return;lock_guard<recursive_mutex> u(mx);expo::note("personne "+to_string(i+1)+" : "+(k.rider?k.suit+" | "+k.helmet+" | "+k.boots:k.who)+" | "+(info.empty()?"ok":info)+" | "+to_string(GetTickCount64()-t)+" ms");
+  unique_lock<mutex> l(gearMx,defer_lock);if(k.rider)l.lock();auto& p=people::crew[i];if(p.gen!=g)return;auto t=GetTickCount64();string info;shared_ptr<people::Fig> f;
+  fs::path kept;bool ready=false;if(!k.rider){kept=pretes::file(dir,k);f=pretes::load(kept);ready=f!=nullptr;}
+  if(!f)try{f=people::build(k);}catch(bikes::Err& e){info=string("Lecture impossible : ")+e.what;}catch(exception& e){info=string("Lecture impossible : ")+e.what();}
+  if(p.gen!=g)return;if(f&&!ready){expo::dxt::all(*f);if(!k.rider&&info.empty())pretes::save(kept,*f);}if(p.gen!=g)return;lock_guard<recursive_mutex> u(mx);expo::note("personne "+to_string(i+1)+" : "+(k.rider?k.suit+" | "+k.helmet+" | "+k.boots:k.who)+" | "+(info.empty()?"ok":info)+" | "+to_string(GetTickCount64()-t)+" ms");
   if(f){lock_guard<mutex> q(expo::lock);p.ready=f;}p.info=info;publish();
  }).detach();
 }
@@ -166,22 +180,28 @@ static void refreshLists(const people::Look& k){ // decos disponibles pour l'equ
  for(int j=0;j<5;j++){auto it=gear::get(cat[j],n[j]);lists.v[j]=it?gear::paints(*it,sub[j]):vector<bikes::Paint>{{"Déco du modèle",""}};}
 }
 static void loadLock();
+static bool dressRiders(){bool r=false;for(int i=0;i<8;i++)if(people::crew[i].look.rider){dress(i);r=true;}return r;}
+static void takeGear(gear::Store& st){ // les listes changent : personne ne doit lire pendant ce temps
+ lock_guard<mutex> l(gearMx);lock_guard<recursive_mutex> k(mx);gear::store.swap(st);
+ auto names=[](const char* c){vector<string> r;for(auto& x:gear::store[c])r.push_back(x.second.name);return r;};
+ riderL=names("riders");helmetL=names("helmets");bootL=names("boots");gearReady=people::rig.ok;lists.key="";
+}
 static void loadGear(bool again=false){
  jobs::Worker([again]{
-  auto t=GetTickCount64();{
-   lock_guard<mutex> l(gearMx);
-   if(!again)try{if(!people::openCast(dir/"equipe.dat"))expo::note("equipe.dat absent ou incomplet : pas de personnages");}catch(...){expo::note("equipe.dat illisible");}
-   try{if(bikes::mods.empty())bikes::findMods();gear::scan();}catch(...){}
-  }
-  lock_guard<recursive_mutex> k(mx);
-  auto names=[](const char* c){vector<string> r;for(auto& x:gear::store[c])r.push_back(x.second.name);return r;};
-  riderL=names("riders");helmetL=names("helmets");bootL=names("boots");gearReady=people::rig.ok;lists.key="";
-  expo::note("equipement : "+to_string(riderL.size())+" tenues, "+to_string(helmetL.size())+" casques, "+to_string(bootL.size())+" bottes, "+to_string(people::actors.size())+" personnages, "+to_string(people::clips.size())+" gestes, "+to_string(GetTickCount64()-t)+" ms");
-  if(!again&&gearReady){if(!loadCrew()){people::crewCount=5;int roles[8]={0,1,2,3,4,4,0,1};for(int i=0;i<8;i++){people::crew[i].role=roles[i];defaults(i);}}saveCrew();}
-  for(auto&p:people::crew)p.hide=false;
-  loadLock();setBays();dressAll();publish();
-  vector<pair<string,gear::Item>> all_;for(auto& c:gear::store)for(auto& x:c.second)all_.push_back({c.first,x.second}); // listes de decos lues d'avance : ouvrir une page ne fige plus le menu
-  jobs::Worker([all_]{auto t=GetTickCount64();int n=0;for(auto& x:all_)for(const char* sub:{"paints","gloves","goggles"}){if(expo::off)return;if((!strcmp(sub,"gloves")&&x.first!="riders")||(!strcmp(sub,"goggles")&&x.first!="helmets"))continue;try{n+=int(gear::paints(x.second,sub).size())-1;}catch(...){}}expo::note("decos des tenues : "+to_string(n)+", "+to_string(GetTickCount64()-t)+" ms");}).detach();
+  if(!again){ // les personnes d'abord : elles ne dependent d'aucun mod, et se preparent toutes en meme temps
+   auto t=GetTickCount64();try{if(!people::openCast(dir/"equipe.dat"))expo::note("equipe.dat absent ou incomplet : pas de personnages");}catch(...){expo::note("equipe.dat illisible");}
+   lock_guard<recursive_mutex> k(mx);castReady=people::rig.ok;
+   if(castReady){if(!loadCrew()){people::crewCount=5;int roles[8]={0,1,2,3,4,4,0,1};for(int i=0;i<8;i++){people::crew[i].role=roles[i];defaults(i);}}saveCrew();}
+   for(auto&p:people::crew)p.hide=false;
+   setBays();dressAll();publish();expo::note("equipe : "+to_string(people::actors.size())+" personnages, "+to_string(people::clips.size())+" gestes, "+to_string(GetTickCount64()-t)+" ms");}
+  auto say=[](unsigned long long t,const char* w){expo::note(string("equipement")+w+" : "+to_string(riderL.size())+" tenues, "+to_string(helmetL.size())+" casques, "+to_string(bootL.size())+" bottes, "+to_string(GetTickCount64()-t)+" ms");};
+  auto settle=[]{lock_guard<recursive_mutex> k(mx);loadLock();dressRiders();publish();};
+  string had;bool cached=false;auto t=GetTickCount64();if(!again){gear::Store st;had=slurp(dir/"liste-tenues.txt");if(gear::unpack(had,st)){cached=true;takeGear(st);say(t,", liste gardee");settle();}else had.clear();}
+  if(cached&&!later(25))return;t=GetTickCount64();gear::Store st;try{st=gear::scan();}catch(...){return;}string now=gear::pack(st);
+  if(now!=had)spill(dir/"liste-tenues.txt",now);if(!cached||now!=had){takeGear(st);settle();}say(t,"");
+  if(!cached&&!later(15))return;
+  vector<pair<string,gear::Item>> all_;{lock_guard<mutex> l(gearMx);for(auto& c:gear::store)for(auto& x:c.second)all_.push_back({c.first,x.second});} // listes de decos lues d'avance : ouvrir une page ne fige plus le menu
+  t=GetTickCount64();int n=0;for(auto& x:all_)for(const char* sub:{"paints","gloves","goggles"}){while(expo::riding&&!expo::off)Sleep(200);if(expo::off)return;if((!strcmp(sub,"gloves")&&x.first!="riders")||(!strcmp(sub,"goggles")&&x.first!="helmets"))continue;try{n+=int(gear::paints(x.second,sub).size())-1;}catch(...){}}expo::note("decos des tenues : "+to_string(n)+", "+to_string(GetTickCount64()-t)+" ms");
  }).detach();
 }
 // ---- Reglages ----
@@ -362,7 +382,7 @@ static void setValue(const string& a,const string& w){
 }
 static void press(const string& a){
  int i=a.size()==2?a[1]-'0':-1;
- if(a=="bikes"){listed=false;listBikes();}
+ if(a=="bikes"){listed=false;listBikes(true);}
  else if(a=="home"){expo::place[mover]={};saveOpt();}
  else if(a=="tapissync"){scanMats();if(!expo::carpet.name.empty())expo::carpetLoad();status=to_string(matL.size())+" image(s) dans le dossier Tapis";}
  else if(a=="tapisdir"){scanMats();error_code ec;ShellExecuteW(nullptr,L"open",(dir/"Tapis").wstring().c_str(),nullptr,nullptr,SW_SHOWNORMAL);}
@@ -434,7 +454,7 @@ __declspec(dllexport) int Startup(char*){
 #endif
  expo::install(dir);
  ui=MXBUI_Load();if(ui&&(h=ui->Register("mxrp_garage","MXRP Garage","6.0","MXRP_Garage"))>0){ui->SetCallback(h,eventUI,nullptr);ui->Publish(h,desc().c_str());}
- if(expo::installed){listBikes();loadGear();loadStand();audit();}
+ if(expo::installed){bikes::findMods();loadGear();listBikes();loadStand();audit();}
  }catch(...){return -1;}return 0;
 }
 __declspec(dllexport) void Shutdown(){if(ui&&h>0)ui->Unregister(h);h=0;expo::off=true;tv::dead=true;pc::dead=true;sfx::dead=true;jobs::wait(5000);}

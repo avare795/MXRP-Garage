@@ -80,8 +80,12 @@ static string packOf(const string& n){
 static string pretty(const string& n,const string& pack){
  string s=pack=="Autres"||n.size()<=pack.size()+1?n:n.substr(pack.size()+1);for(auto&c:s)if(c=='_')c=' ';return s;
 }
-template<class L>static void scanBikes(L takeLock){
- vector<Bike> A;vector<string> K;int c=0;findMods();error_code ec;map<string,Bike> found;map<string,bool> shut;
+struct Found{vector<Bike> all;vector<string> packs;int locked=0;};
+static void group(Found& r){auto& K=r.packs;K.clear();for(auto& x:r.all)if(find(K.begin(),K.end(),x.pack)==K.end())K.push_back(x.pack);sort(K.begin(),K.end(),[](auto&a,auto&b){return make_pair(a=="Autres",a)<make_pair(b=="Autres",b);});}
+static string pack(const Found& r){string t="B1\t"+utf(mods)+"\t"+to_string(r.locked)+"\n";for(auto& b:r.all)t+=b.id+"\t"+b.label+"\t"+b.pack+"\t"+utf(b.dir)+"\t"+utf(b.zip)+"\t"+b.inner+"\n";return t;}
+static bool unpack(const string& t,Found& r){istringstream f(t);string l;string h="B1\t"+utf(mods)+"\t";if(!getline(f,l)||l.rfind(h,0)!=0)return false;r.locked=atoi(l.c_str()+h.size());while(getline(f,l)){string v[6];size_t i=0;int n=0;for(;n<6;n++){auto e=l.find('\t',i);v[n]=l.substr(i,e==string::npos?e:e-i);if(e==string::npos){n++;break;}i=e+1;}if(n!=6)return false;Bike b;b.id=v[0];b.label=v[1];b.pack=v[2];b.dir=fs::u8path(v[3]);b.zip=fs::u8path(v[4]);b.inner=v[5];r.all.push_back(b);}group(r);return !r.all.empty();}
+static Found scanBikes(){
+ vector<Bike> A;vector<string> K;int c=0;error_code ec;map<string,Bike> found;map<string,bool> shut;
  for(auto& e:fs::directory_iterator(mods/"bikes",ec)){
   try{
    if(e.is_directory(ec)){
@@ -99,10 +103,8 @@ template<class L>static void scanBikes(L takeLock){
   }catch(...){}
  }
  for(auto& x:shut)if(!found.count(x.first))c++;
- for(auto& x:found){A.push_back(x.second);if(find(K.begin(),K.end(),x.second.pack)==K.end())K.push_back(x.second.pack);}
- sort(K.begin(),K.end(),[](auto&a,auto&b){return make_pair(a=="Autres",a)<make_pair(b=="Autres",b);});
- takeLock();all.swap(A);packs.swap(K);locked=c;
-}
+ for(auto& x:found)A.push_back(x.second);
+ Found r;r.all.swap(A);r.locked=c;group(r);return r;}
 static const Bike* get(const string& id){for(auto& b:all)if(b.id==id)return &b;return nullptr;}
 struct Paint{string label,id;}; // id : "" origine, "F:chemin" fichier, "Z:nom" dans l'archive
 static string brand(const string& n){auto a=n.find('_');auto b=a==string::npos?a:n.find('_',a+1);if(b==string::npos)return "";auto c=n.find('_',b+1);return n.substr(b+1,c==string::npos?c:c-b-1);}
