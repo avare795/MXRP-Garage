@@ -34,22 +34,35 @@ struct Motor{atomic<bool> on{false};atomic<float> x{0},y{0},z{0},rpm{0};};static
 struct Synth{double ph=0;float env=0,lvl=0,rp=1500,a1=0,a2=0,b1=0,b2=0,c1=0,l=0,r=0,n=0;uint32_t s=7;
  float run(float rpm,bool on){lvl+=((on?1.f:0.f)-lvl)*.00006f;if(lvl<.0005f)return 0;rp+=(rpm-rp)*.00009f;ph+=rp/120./44100.;if(ph>=1){ph-=1;s=s*1664525+1013904223;env=.85f+.30f*((s>>16&255)/255.f);}s=s*1664525+1013904223;float w=((s>>16&0xffff)/32768.f-1);n+=(w-n)*.35f;env*=.9962f-.0000004f*rp;float e=env*env*(.75f+.55f*n);
   auto bp=[](float x,float f,float q,float& u,float& v){float g=6.2831853f*f/44100;float h=x-u*q-v;u+=g*h;v+=g*u;return u;};float o=bp(e,95+rp*.006f,.35f,a1,a2)*1.0f+bp(e,310+rp*.02f,.55f,b1,b2)*.55f;c1+=(o-c1)*.30f;return c1*lvl*.55f;}};
-// Chaine : des maillons enregistres un a un se posent sur les dents sans jamais se repeter, un frottement leger suit la roue,
-// quelques cliquetis quand un brin se detend, et le patin claque doucement au depart, a l'arret et de temps en temps
+// Chaine : un maillon apres l'autre se pose sur la couronne, amorti par la graisse et le patin en plastique ; la chaine garde
+// la meme suite de maillons, comme une vraie, et le brin du bas ondule de temps en temps. Le pneu roule doucement dessous
 struct Links{atomic<bool> on{false};atomic<float> x{0},y{0},z{0},v{0};};static Links links;
-struct Rattle{struct V{const Clip* c;double at;float g,step;};vector<V> v;const Clip *mai[16]={},*cli[8]={},*pat[4]={},*fro=nullptr;int nm=0,nc=0,np=0,lastM=-1,lastC=-1,step=0;double link=.5,turn=0,rub=0;float sp=0,slow=0,lvl=0,l=0,r=0,wait=1.2f,slap=2.f,lp=0,hush=0;uint32_t d=4711;bool ok=false,was=false;
+struct Rattle{static constexpr float SR_=44100.f;
+ // resonance amortie : on la frappe, elle s'eteint toute seule
+ struct Mode{float a=0,b=0,y1=0,y2=0,g=0;void set(float f,float ms,float gain){float r=expf(-6.9078f/(ms*.001f*SR_));a=2*r*cosf(6.2831853f*f/SR_);b=-r*r;g=gain*sinf(6.2831853f*f/SR_);}float run(float x){float y=x*g+a*y1+b*y2;y2=y1;y1=y;return y;}};
+ Mode guide[3],link[4],tyre[2];float wear[114]={},tooth[50]={};bool ok=false,was=false;uint32_t d=4711;
+ double pos=0,next=1,side=-1,wheel=0;float sg=0;float sp=0,lvl=0,l=0,r=0,push=0,pushTo=0,soft=0,pl=0,pg=0,lp=0,lp2=0,hp=0,n1=0,n2=0,n3=0,wob=0,wait=2;int left=0;float gap=0,size=0;
  float rnd(){d=d*1664525+1013904223;return (d>>16&0xffff)/65536.f;}
- void find_(){ok=true;for(auto& b:bank){auto k=b.first.substr(0,3);if(b.first.size()==4&&k=="mai"&&nm<16)mai[nm++]=&b.second;else if(b.first.size()==4&&k=="cli"&&nc<8)cli[nc++]=&b.second;else if(b.first.size()==4&&k=="pat"&&np<4)pat[np++]=&b.second;else if(b.first=="fro")fro=&b.second;}}
- void hit(const Clip** b,int n,int& last,float g,float pitch){if(!n||v.size()>36)return;int q=int(rnd()*n)%n;if(q==last)q=(q+1)%n;last=q;v.push_back({b[q],0,g,pitch});}
- float run(float want,bool on){if(!ok)find_();sp+=((on?want:0.f)-sp)*.00012f;slow+=(sp-slow)*.00003f;lvl+=((on||sp>.004f?1.f:0.f)-lvl)*.0005f;if(lvl<.0005f&&v.empty())return 0;
-  bool go=sp>.035f;int k=-1;if(go!=was&&on){was=go;hit(pat,np,k,.55f,.95f+.1f*rnd());hit(cli,nc,lastC,.55f,.92f+.12f*rnd());}if(!on)was=false;
-  float a=min(1.f,sp/.30f);turn+=sp/(6.2832f*.125f)/SR_;link-=sp/.0159f/SR_*2.9f;if(link<=0){link+=.45+1.1*rnd();step=(step+1)%3;float w=float(turn-floor(turn)),u=rnd()+rnd()+rnd()-1.5f,g=expf(u*1.25f)*(step==0?.36f:step==1?.21f:.15f)*(.80f+.20f*sinf(w*6.2832f))*(.22f+.78f*a);hit(mai,nm,lastM,min(g,.95f),.92f+.16f*rnd());} // trois petits chocs par maillon : galet, flasque, sortie
-  wait-=a/SR_;if(wait<=0){wait=.5f+1.6f*rnd();hit(cli,nc,lastC,(.18f+.30f*rnd())*(.4f+.6f*a),.90f+.18f*rnd());}
-  slap-=a/SR_;if(slap<=0){slap=1.3f+3.2f*rnd();hit(pat,np,k,.18f+.28f*rnd(),.92f+.16f*rnd());}
-  float o=0;for(size_t i=0;i<v.size();){auto& q=v[i];int n=int(q.at);if(n+1>=q.c->n){v[i]=v.back();v.pop_back();continue;}float w=float(q.at-n);o+=(q.c->d[n]*(1-w)+q.c->d[n+1]*w)/32768.f*q.g;q.at+=q.step;i++;}
-  if(fro&&sp>.002f){int n=int(rub);float w=float(turn-floor(turn)),e=.35f+.65f*powf(.5f+.5f*sinf(w*6.2832f+.8f),3.f);hush+=(a*a*e-hush)*.002f;o+=fro->d[n]/32768.f*hush*.060f;rub+=.75f+.35f*a;if(rub>=fro->n-1)rub-=fro->n-1;}
-  lp+=(o-lp)*.88f;return lp*lvl*1.6f;}
- static constexpr float SR_=44100.f;};
+ void init(){ok=true;guide[0].set(390,20,.30f);guide[1].set(760,16,.42f);guide[2].set(1240,12,.50f); // patin en plastique et bras oscillant : le corps du son
+  link[0].set(1870,13,.62f);link[1].set(2740,11,.60f);link[2].set(4150,8,.42f);link[3].set(5900,6,.22f); // maillon en acier plein de graisse : tres court
+  tyre[0].set(120,30,.5f);tyre[1].set(235,22,.4f);
+  for(auto& w:wear)w=.80f+.30f*rnd();for(int k=0;k<4;k++)wear[int(rnd()*113)]=1.22f;for(auto& t:tooth)t=.88f+.24f*rnd();}
+ void tap(float g,float bright){pushTo+=g;pl=bright;}
+ float run(float want,bool on){if(!ok)init();sp+=((on?want:0.f)-sp)*.00010f;lvl+=((on||sp>.004f?1.f:0.f)-lvl)*.0004f;if(lvl<.0005f)return 0;
+  float a=min(1.f,sp/.34f);bool go=sp>.03f;if(go!=was&&on){was=go;left=go?3:2;gap=0;size=go?.55f:.38f;} // le brin se tend au depart, se detend a l'arret
+  if(!on)was=false;
+  pos+=sp/.0159/SR_;wheel+=sp/(6.2832f*.125f)/SR_;
+  if(pos>=next){int k=int(next);float g=wear[k%114]*tooth[k%50];next=k+1+(rnd()-.5f)*.16f;if(next<=pos)next=pos+.5;tap(g*(.12f+.30f*a),.55f+.25f*rnd());side=k+.34+.10*rnd();sg=g*(.05f+.13f*a);}
+  if(side>0&&pos>=side){side=-1;tap(sg,.95f);} // un maillon sur une dent, toujours dans le meme ordre
+  if(left>0){gap-=1/SR_;if(gap<=0){tap(size*(.8f+.4f*rnd()),.9f);size*=.52f;gap=.035f+.045f*rnd();left--;}}
+  else{wait-=a/SR_;if(wait<=0){wait=2.4f+4.5f*rnd();left=2+int(rnd()*3);gap=0;size=.20f+.16f*rnd();}} // le brin du bas ondule et retouche le patin
+  push=pushTo;pushTo*=.9885f;soft+=(push-soft)*.07f; // contact amorti par la graisse : une poussee arrondie, pas un clic
+  float w=rnd()*2-1;n1+=(w-n1)*.30f;n2+=(n1-n2)*.10f;n3+=(w-n3)*.018f;wob+=((.75f+.25f*sinf(float(wheel)*6.2832f))-wob)*.001f;
+  float x=soft*(.05f+1.5f*(.55f*w+n1-n2)),o=0;for(auto& m:guide)o+=m.run(x);for(auto& m:link)o+=m.run(x*pl);
+  o=o*wob+(n1-n2)*(.05f*a+.20f*min(1.f,soft))*wob; // glissement gras de la chaine sur le patin
+  float t=n3*a*.22f;o+=(tyre[0].run(t)+tyre[1].run(t))*.55f; // le pneu a crampons qui roule sur le beton
+  lp+=(o-lp)*.58f;lp2+=(lp-lp2)*.75f;hp+=(lp2-hp)*.018f;float y=(lp2-hp)*GAIN_*1.15f;y=y/(1+5.f*fabsf(y));return y*lvl;}
+ static constexpr float GAIN_=.16f;};
 // Dehors : pluie (souffle filtre et gouttes) ou grillons la nuit, entendus par la porte
 struct Outside{atomic<float> rain{0},night{0},door{0};};static Outside outside;
 struct Weather{uint32_t d=991;float r=0,g=0,o=0,a=0,b=0,c=0,lp=0,l=0,rr=0,sw=0,drop=0,dw=0,ph=0;double t=0;struct D{float e,w,p;};D q[10]={};
