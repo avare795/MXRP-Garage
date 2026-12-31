@@ -431,7 +431,7 @@ static shared_ptr<Mesh> build(const Bike& b,const string& paint,const string& ty
  front_=1;if(sc.count("steer"))put(F,sc["steer"],steer,0,-1);if(sc.count("fsusp"))put(F,sc["fsusp"],fork,0,-1);front_=0;if(sc.count("rsusp"))put(F,sc["rsusp"],arm,0,-1);
  // roues : pneus du pack demande, sinon le premier jeu MX lisible
  vector<fs::path> ty;string id=value(gfx,"tyres");
- for(string k:{tyre,id,string("oem_mx"),string("oem_freeride"),string("AK_mx"),string("Factory_tyre")})if(!k.empty())ty.push_back(mods/"tyres"/fs::u8path(k)/"p_mx.edf");
+ for(string k:{tyre,id,string("oem_mx"),string("AK_mx"),string("Factory_tyre"),string("oem_freeride")})if(!k.empty())ty.push_back(mods/"tyres"/fs::u8path(k)/"p_mx.edf");
  File T;bool wheels=false;
  ty.push_back(fs::path());
  for(auto& p:ty)if(p.empty()||head(p,"EDF\0"))try{
@@ -446,7 +446,10 @@ static shared_ptr<Mesh> build(const Bike& b,const string& paint,const string& ty
   auto e=K.find("chassis.chain.engine.y");auto e2=K.find("chassis.chain.engine.z");
   float ey=e==K.end()?.467f:e->second[0],ez=e2==K.end()?-.109f:e2->second[0],dy=ey-rw[1],dz=ez-rw[2],l=hypotf(dy,dz);dy/=l;dz/=l;
   float lo=1e9,hi=-1e9;for(auto&g:r.g)if(g.chain)for(auto&v:g.v){lo=min(lo,v.p[0]);hi=max(hi,v.p[0]);}
-  if(hi>lo){X c={1,0,0,0,dy,-dz,0,dz,dy,-.074f-(lo+hi)/2,rw[1],rw[2]};float keep=mn;front_=2;put(T,r,c,10000,1);front_=0;mn=keep;}
+  if(hi>lo){X c={1,0,0,0,dy,-dz,0,dz,dy,-.074f-(lo+hi)/2,rw[1],rw[2]};
+   {float a=0,w=0;for(int k=0;k<2;k++)for(auto&g:r.g)if(g.chain)for(auto&v:g.v){float q=hypotf(v.p[1],v.p[2]);if(!k)w=max(w,q);else if(q>w-.05f)a+=v.p[1];}
+    if(a<0)c={-1,0,0,0,-dy,-dz,0,-dz,dy,-.074f+(lo+hi)/2,rw[1],rw[2]};} // certains pneus dessinent la chaine vers l'arriere : demi-tour
+   float keep=mn;front_=2;put(T,r,c,10000,1);front_=0;mn=keep;}
   wheels=true;break;
  }catch(Err&){}
  float up=real?0:wheels?.035f-mn:.046f;
